@@ -137,10 +137,9 @@ class Movie10(_CNeuroModMovieStudy):
 class Friends(_CNeuroModMovieStudy):
     """Courtois NeuroMod — *Friends* TV-watching fMRI dataset.
 
-    Six subjects (01, 02, 03, 04, 05, 06) watched several seasons of the
-    Friends sitcom across multiple scanning sessions while while undergoing
-    3T fMRI. One subject (04) watched seasons 1-4, while the remaining subjects
-    watched seasons 1-6 (totalling >50 hours of audio-visual stimulation).
+    Six subjects watched seasons 1-6 of the Friends sitcom (~50 hours of 
+    naturalistic movie watching) across many scanning sessions while undergoing
+    3T fMRI. Subject 04 watched seasons 1-4.
 
     Most episodes are split into two ~12-minute BOLD runs (labelled a and b), and
     double episodes are split into up to four BOLD runs (a, b, c and d).  Stimuli
@@ -153,46 +152,108 @@ class Friends(_CNeuroModMovieStudy):
     * DataLad BIDS repo: https://github.com/courtois-neuromod/friends
     * DataLad fMRIPrep repo: https://github.com/courtois-neuromod/friends.fmriprep
     * DataLad stimuli repo: https://github.com/courtois-neuromod/friends.stimuli
-    * DataLad annotations repo: https://github.com/courtois-neuromod/friends.annotations
+    * DataLad transcripts repo: https://github.com/courtois-neuromod/friends.annotations
 
-    Parameters
-    ----------
-    path:
-        Root data directory.  Resolves ``{path}/friends/bids``,
-        ``{path}/friends/fmriprep``,
-        ``{path}/friends/stimuli`` and ``{path}/friends/annotations``.
-    space:
-        fMRIPrep output space (default ``"MNI152NLin2009cAsym"``).
-    subjects:
-        Restrict data loading to a subset of subject labels
-        (without ``sub-`` prefix).  ``None`` includes all available subjects.
-    datalad_jobs:
-        Parallel DataLad download jobs.
+    Experimental Design:
+        - 3T fMRI recordings (TR = 1.49 seconds)
+        - 6 participants (sub-01 to sub-06)
+        - Paradigm: passive TV-show watching, in English
+            * Friends seasons 1-6, task ``s<season>e<episode><segment>``
+              (e.g. ``s01e01a``)
+        - Two segments were watched twice, in different sessions
+          (sub-02 ``s05e09a``, sub-06 ``s02e04b``)
 
-    Notes
-    -----
-    * Stimuli (mkv video clips) are stored in the ``stimuli/`` repository.
-    * Movie transcripts are stored in the ``annotations/`` repository.
+    Data Format:
+        - fMRIPrep derivatives, volumes in MNI152NLin2009cAsym space (2 mm),
+          with the fMRIPrep brain mask of each run
+        - 1656 total timelines (292 segments)
+        - Event types: Fmri, Video, Word, Text
+        - Stimuli: episode segments (.mkv)
+        - Words: AssemblyAI speech-to-text transcripts
 
-    Examples
-    --------
-    >>> study = Friends(path="path/to/cneuromod.all")
-    >>> events = study.run()
+    Surface projection:
+        The study provides volumes; project them to a surface mesh with the
+        extractor, e.g.
+        ``FmriExtractor(projection=SurfaceProjector(mesh="fsaverage5"))``.
 
-    Not implemented yet.
+    Download Requirements:
+        - datalad
     """
 
-    TASK: tp.ClassVar[str] = "friends"
     BIDS_REPO: tp.ClassVar[str] = "friends"
     FMRIPREP_REPO: tp.ClassVar[str] = "friends.fmriprep"
     STIMULI_REPO: tp.ClassVar[str] = "friends.stimuli"
     TRANSCRIPTS_REPO: tp.ClassVar[str] = "friends.annotations"
 
-    dataset_name: tp.ClassVar[str] = "CNeuroMod Friends"
     description: tp.ClassVar[str] = (
         "Six subjects watching Friends TV show seasons 1-6 (≈50 h) "
         "during 3T fMRI acquisition."
     )
 
-    def iter_timelines(self) -> tp.Iterator[dict[str, tp.Any]]:
-        raise NotImplementedError("Friends is not implemented yet.")
+    # -----------------------------------------------------------------
+    # Download pattern builders
+    # -----------------------------------------------------------------
+
+    def _download_includes(self) -> dict[str, list[str]]:
+        return {
+            # one events file per episode segment, at the BIDS root
+            self.BIDS_REPO: ["task-*_events.tsv"],
+            # MNI: preprocessed BOLD, its brain mask, and the BOLD JSON sidecar
+            self.FMRIPREP_REPO: [
+                f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.nii.gz",
+                f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-brain_mask.nii.gz",
+                f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.json",
+            ],
+            # segments of seasons 1-6 only
+            self.STIMULI_REPO: ["s[1-6]/friends_s0[1-6]e[0-9][0-9][a-e].mkv"],
+            # one transcript per segment 
+            self.TRANSCRIPTS_REPO: [
+                "automated_transcription/s[1-6]/*_model-AA_desc-wUtter_transcript.json"
+            ],
+        }
+
+    # -----------------------------------------------------------------
+    # Event loading
+    # -----------------------------------------------------------------
+
+    def _get_bids_event(self, timeline: dict[str, tp.Any]) -> pd.Series:
+        """
+        Return the single row of the segment's BIDS events file (at the BIDS root).
+        e.g. task-s01e01a_events.tsv: onset=0, duration=..., stim_file=s1/friends_s01e01a.mkv
+
+        Raises
+        ------
+        RuntimeError: If the BIDS events file does not contain exactly one event.
+        """
+        events_fp = self._repo_dir(self.BIDS_REPO) / f"task-{timeline['task']}_events.tsv"
+        events = pd.read_csv(events_fp, sep="\t")
+        if len(events) != 1:
+            raise RuntimeError(f"Expected one event in {events_fp}, got {len(events)}")
+        return events.iloc[0]
+
+    def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
+        """
+        Return the full path of the episode segment file (.mkv) shown during a
+        given run ('timeline').
+        """
+        stimulus_fp = (
+            self._repo_dir(self.STIMULI_REPO) / self._get_bids_event(timeline).stim_file
+        )
+        self._check_file_exists(stimulus_fp)
+        return stimulus_fp
+
+    def _get_transcript_path(self, timeline: dict[str, tp.Any]) -> Path:
+        """
+        Return the full path of the transcript file (.json) for a given episode segment.
+        """
+        task = timeline["task"]  # e.g. s01e01a
+        season = int(task[1:3])  # transcript folders are not zero-padded (s1)
+        return (
+            self._repo_dir(self.TRANSCRIPTS_REPO)
+            / "automated_transcription"
+            / f"s{season}"
+            / f"friends_{task}_model-AA_desc-wUtter_transcript.json"
+        )
+
+    def _get_stimulus_onset(self, timeline: dict[str, tp.Any]) -> float:
+        return float(self._get_bids_event(timeline).onset)

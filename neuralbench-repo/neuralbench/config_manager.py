@@ -29,13 +29,12 @@ def prompt_user_for_path(
     """Prompt user for a path with optional default value."""
     if default_value:
         response = input(f"{description}\n[Default: {default_value}]: ").strip()
-        return response if response else default_value
-    else:
+        return response or default_value
+    response = input(f"{description}: ").strip()
+    while not response:
+        print("This field is required. Please provide a path.")
         response = input(f"{description}: ").strip()
-        while not response:
-            print("This field is required. Please provide a path.")
-            response = input(f"{description}: ").strip()
-        return response
+    return response
 
 
 def _make_dirs(config: dict[str, Any]) -> list[Path]:
@@ -114,6 +113,9 @@ def setup_config(config_path: Path | None = None) -> dict[str, Any]:
     config["SLURM_CONSTRAINT"] = ""
     config["SLURM_ACCOUNT"] = ""
     config["SLURM_QOS"] = ""
+    config["SLURM_EXTRACTOR_QOS"] = ""
+    config["SLURM_CPU_PARTITION"] = ""
+    config["SLURM_CPU_QOS"] = ""
     config["N_CPUS"] = 10
 
     # Execution cluster: "auto" (SLURM if available, else local), null/None
@@ -152,7 +154,7 @@ def setup_config(config_path: Path | None = None) -> dict[str, Any]:
 
     # Save configuration
     config_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(config_path, "w") as f:
+    with config_path.open("w", encoding="utf8") as f:
         json.dump(config, f, indent=2)
 
     print(f"\nConfiguration saved to: {config_path}")
@@ -226,6 +228,9 @@ if TYPE_CHECKING:
     SLURM_CONSTRAINT: str
     SLURM_ACCOUNT: str | None
     SLURM_QOS: str | None
+    SLURM_EXTRACTOR_QOS: str | None
+    SLURM_CPU_PARTITION: str
+    SLURM_CPU_QOS: str | None
     N_CPUS: int
     CLUSTER: str | None
 
@@ -234,6 +239,7 @@ def _initialize_module_vars() -> None:
     """Initialize module-level variables from config."""
     global USER, ENTITY_NAME, PROJECT_NAME, DATA_DIR, CACHE_DIR, SAVE_DIR
     global WANDB_HOST, SLURM_PARTITION, SLURM_CONSTRAINT, SLURM_ACCOUNT, SLURM_QOS
+    global SLURM_EXTRACTOR_QOS, SLURM_CPU_PARTITION, SLURM_CPU_QOS
     global N_CPUS, CLUSTER
     config = get_config()
     USER = config["USER"]
@@ -250,6 +256,9 @@ def _initialize_module_vars() -> None:
     # strips SBATCH_* variables before calling sbatch.
     SLURM_ACCOUNT = config.get("SLURM_ACCOUNT") or None
     SLURM_QOS = config.get("SLURM_QOS") or None
+    SLURM_EXTRACTOR_QOS = config.get("SLURM_EXTRACTOR_QOS") or None
+    SLURM_CPU_PARTITION = config.get("SLURM_CPU_PARTITION") or SLURM_PARTITION
+    SLURM_CPU_QOS = config.get("SLURM_CPU_QOS") or None
     N_CPUS = config.get("N_CPUS", 10)
     CLUSTER = config.get("CLUSTER", "auto")
 
@@ -270,6 +279,9 @@ _LAZY_CONFIG_KEYS = {
     "SLURM_CONSTRAINT",
     "SLURM_ACCOUNT",
     "SLURM_QOS",
+    "SLURM_EXTRACTOR_QOS",
+    "SLURM_CPU_PARTITION",
+    "SLURM_CPU_QOS",
     "N_CPUS",
     "CLUSTER",
 }

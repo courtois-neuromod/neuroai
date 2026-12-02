@@ -8,6 +8,7 @@ import contextlib
 import dataclasses
 import functools
 import itertools
+import math
 import os
 import re
 import typing as tp
@@ -22,7 +23,7 @@ from sklearn.model_selection import GroupShuffleSplit
 X = tp.TypeVar("X", covariant=True)
 
 
-def all_subclasses(cls: tp.Type[X]) -> tp.Set[tp.Type[X]]:
+def all_subclasses(cls: type[X]) -> set[type[X]]:
     """Get all subclasses of cls recursively."""
     subs = set(cls.__subclasses__())
     return subs | {s for c in subs for s in all_subclasses(c)}
@@ -47,7 +48,7 @@ def match_list(A, B, on_replace="delete"):
 
     if not isinstance(A, str):
         unique = np.unique(np.r_[A, B])
-        label_encoder = dict((k, v) for v, k in enumerate(unique))
+        label_encoder = {k: v for v, k in enumerate(unique)}
 
         def int_to_unicode(array: np.ndarray) -> str:
             return "".join([str(chr(label_encoder[ii])) for ii in array])
@@ -90,7 +91,7 @@ def warn_once(message: str) -> None:
 # Define a dummy context manager to suppress output
 @contextlib.contextmanager
 def ignore_all() -> tp.Iterator[None]:
-    with open(os.devnull, "w", encoding="utf8") as fnull:
+    with Path(os.devnull).open("w", encoding="utf8") as fnull:
         with contextlib.redirect_stdout(fnull), contextlib.redirect_stderr(fnull):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
@@ -196,7 +197,7 @@ def approx_match_samples(
         # if we match within the tolerance limit, then move on
         # otherwise move the pointer for the less advanced sequence
         if tolerance(seqs[0].diff(), seqs[1].diff()):
-            for k, s in enumerate(seqs):
+            for s in seqs:
                 s.matches.append(s.current)
                 s.current += 1
         else:
@@ -220,6 +221,49 @@ def approx_match_samples(
             out = tuple(np.array(s.matches) for s in seqs)  # type: ignore
             raise NoApproximateMatch(msg, matches=out)
     return tuple(np.array(s.matches) for s in seqs)  # type: ignore
+
+
+def strided_windows(
+    n_samples: int,
+    context: int,
+    stride: int,
+    causal: bool = False,
+) -> list[tuple[int, int, int]]:
+    """Overlapping windows over ``n_samples`` samples, and the samples each one keeps.
+
+    Windows of ``context`` samples start every ``stride`` samples, and the last
+    one is shifted to end at ``n_samples``, so that it is never shorter than the
+    others. The kept samples of the windows partition ``[0, n_samples)``, and
+    depend on the model reading the windows:
+
+    - bidirectional (default): two overlapping windows split their overlap in
+      its middle, so every kept sample has at least ``(context - stride) // 2``
+      samples of context on each side (fewer at the edges);
+    - ``causal``: each window keeps its samples after the end of the previous
+      window, so every kept sample has at least ``context - stride`` samples of
+      past context (fewer at the start).
+
+    Returns
+    -------
+    list of (window_start, keep_start, keep_stop)
+        First sample of each window and the range of samples it keeps, all in
+        absolute indices. A single ``(0, 0, n_samples)`` window if
+        ``n_samples <= context``.
+    """
+    if not 1 <= stride <= context:
+        raise ValueError(f"stride must be in [1, context={context}], got {stride}")
+    if n_samples <= context:
+        return [(0, 0, n_samples)]
+    n_windows = 1 + math.ceil((n_samples - context) / stride)
+    starts = [min(i * stride, n_samples - context) for i in range(n_windows)]
+    if causal:
+        splits = [prev + context for prev in starts[:-1]]
+    else:
+        splits = [
+            (prev + context + start) // 2 for prev, start in itertools.pairwise(starts)
+        ]
+    bounds = [0, *splits, n_samples]
+    return list(zip(starts, bounds[:-1], bounds[1:]))
 
 
 def get_bids_filepath(
@@ -378,6 +422,7 @@ def spacy_model_name(*, model: str = "", language: str = "") -> str:
     if language:
         # Map ISO 639-1 codes to full language names
         _iso_to_lang = {
+            "ca": "catalan",
             "en": "english",
             "fr": "french",
             "es": "spanish",
@@ -390,10 +435,9 @@ def spacy_model_name(*, model: str = "", language: str = "") -> str:
             "el": "greek",
         }
         language = _iso_to_lang.get(language.lower(), language.lower())
-        # Large ("_lg") models are used because only they ship static word
-        # vectors (``.vector``); the "_sm" models do not.  This set matches the
-        # languages handled by ``neuralset.extractors.text.WordFrequency``.
+        # _lg: the only models with static word vectors (.vector)
         defaults = dict(
+            catalan="ca_core_news_lg",
             english="en_core_web_lg",
             french="fr_core_news_lg",
             spanish="es_core_news_lg",

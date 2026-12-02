@@ -90,10 +90,9 @@ Transforms
    :nosignatures:
 
    EnsureTexts
+   AddAlignedTexts
    AddConcatenationContext
    AddContextToWords
-   AddPartOfSpeech
-   AddPhonemes
    AddSentenceToWords
    AddSummary
 
@@ -136,6 +135,19 @@ Extractors — Base
    BaseExtractor
    BaseStatic
 
+Extractors — Batch transforms
+-----------------------------
+
+.. currentmodule:: neuralset.extractors.batch_transforms
+
+.. autosummary::
+   :toctree: generated/
+   :nosignatures:
+
+   Padding
+   BatchNormalization
+   BraindecodeAugmentation
+
 Extractors — General
 --------------------
 
@@ -159,7 +171,6 @@ Extractors — Neuro
    :toctree: generated/
    :nosignatures:
 
-   ChannelPositions
    EegExtractor
    EmgExtractor
    FmriExtractor
@@ -168,7 +179,22 @@ Extractors — Neuro
    IeegExtractor
    MegExtractor
    MneRaw
+   SampleTimes
    SpikesExtractor
+
+Extractors — Channels
+---------------------
+
+.. currentmodule:: neuralset.extractors.channels
+
+.. autosummary::
+   :toctree: generated/
+   :nosignatures:
+
+   ChannelPositions
+   ChannelRegions
+   ChannelType
+   MegChannelPositions
 
 Extractors — Audio
 ------------------
@@ -198,6 +224,8 @@ Extractors — Text
    :nosignatures:
 
    HuggingFaceText
+   HuggingFaceWord
+   HuggingFaceSentence
    SentenceTransformer
    SonarEmbedding
    SpacyEmbedding
@@ -278,7 +306,6 @@ Splitting
    :nosignatures:
 
    DeterministicSplitter
-   chunk_events
 
 .. currentmodule:: neuralset.events.transforms.splitting
 

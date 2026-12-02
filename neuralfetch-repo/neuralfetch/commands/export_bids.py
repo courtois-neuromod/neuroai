@@ -27,9 +27,7 @@ Usage:
         --anonymize-daysback 365
 """
 
-# The export logic lives in neuralfetch.utils.bids.export; this module is argparse glue.
-
-from __future__ import annotations
+# The export logic lives in neuralfetch.bids; this module is argparse glue.
 
 import argparse
 import typing as tp
@@ -38,7 +36,7 @@ NAME = "export-bids"
 HELP = "Export a study to a BIDS directory tree."
 
 # Devices supported by the BIDS exporter (mirrors
-# ``neuralfetch.utils.bids.export.MNE_RAW_TYPES``). Defined here so registering the
+# ``neuralfetch.bids.MNE_RAW_TYPES``). Defined here so registering the
 # subparser does not import mne/exca; runtime validation happens in
 # ``study_to_bids``.
 _DEVICES = ("Eeg", "Emg", "Ieeg", "Meg")
@@ -145,8 +143,8 @@ def run(args: argparse.Namespace) -> None:
     import exca
 
     import neuralset as ns
+    from neuralfetch.bids import study_to_bids
     from neuralfetch.utils import root_study_folder
-    from neuralfetch.utils.bids.export import study_to_bids
 
     folder = args.path or (root_study_folder() / args.study)
 

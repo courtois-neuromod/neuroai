@@ -20,25 +20,12 @@ from exca.steps import backends, patterns
 
 from neuralset import base
 
-from . import etypes, utils
+from . import etypes, fmri_derivatives, utils
 
 # re-export: study implementations use study.SpecialLoader
 from .utils import SpecialLoader as SpecialLoader  # isort: skip  # pylint: disable=W0611
 
 logger = logging.getLogger(__name__)
-
-
-def _check_folder_path(path: base.PathLike, name: str) -> Path:
-    """Create `path` if missing; require its parent to already exist.
-
-    Raises RuntimeError if the parent is missing, so a misconfigured study
-    root fails fast instead of creating directories at the wrong location.
-    """
-    path = Path(path)
-    if not path.parent.exists():
-        raise RuntimeError(f"Parent folder {path.parent} of {name} must exist first.")
-    path.mkdir(exist_ok=True)
-    return path
 
 
 def _identify_study_subfolder(path: str | Path, name: str) -> Path:
@@ -48,7 +35,6 @@ def _identify_study_subfolder(path: str | Path, name: str) -> Path:
     folder is a sub-folder with its name.
     """
     path = Path(path)
-    path = _check_folder_path(path, name=f"{name}.path")
     if path.name.lower() != name.lower():
         # use the subfolder with capitalized or uncapitalized name if it exists,
         # this enables using same folder everywhere
@@ -75,15 +61,14 @@ def _scan_package_for_studies(base_dir: Path, base_module: str, name: str) -> No
             continue
         rel = fp.relative_to(base_dir).with_suffix("")
         module = base_module + "." + ".".join(rel.parts)
-        try:
-            text = fp.read_text("utf8")
-        except FileNotFoundError:
-            continue  # editable installs can race with file creation
-        if not name or name in text:
-            importlib.import_module(module)
-            if name and name in STUDIES:
-                logger.debug("study %r found in %s", name, module)
-                return
+        if not fp.exists():
+            continue  # dangling link: removed since a strict editable install
+        if name and name not in fp.read_text("utf8"):
+            continue
+        importlib.import_module(module)
+        if name and name in STUDIES:
+            logger.debug("study %r found in %s", name, module)
+            return
 
 
 @functools.lru_cache(maxsize=1)
@@ -100,7 +85,7 @@ def _get_study_packages() -> tuple[str, ...]:
     return result
 
 
-def _resolve_study(name: str = "") -> tp.Type["Study"] | None:
+def _resolve_study(name: str = "") -> type["Study"] | None:
     """Look up *name* in STUDIES, scanning external packages if needed.
 
     Returns the class if found, None otherwise.
@@ -221,7 +206,7 @@ class EventsTransform(base.Step):
 
 # STUDY V2
 STUDY_PATHS: dict[str, Path] = {}
-STUDIES: dict[str, tp.Type["Study"]] = {}
+STUDIES: dict[str, type["Study"]] = {}
 
 
 def _dict_to_kv(d: dict[str, tp.Any]) -> str:
@@ -246,7 +231,9 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
 
     Subclass ``Study`` to create an interface to a new dataset. Override
     :meth:`iter_timelines` to enumerate :term:`timelines <timeline>` and
-    :meth:`_load_timeline_events` to load events for each one.
+    :meth:`_load_timeline_events` to load events for each one. Define a reusable
+    subclass-only base with ``class MyBase(Study, register=False)``; the opt-out
+    does not affect its named subclasses.
 
     Parameters
     ----------
@@ -264,6 +251,8 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
     query : Query or None
         Optional timeline selection, applied before loading (e.g.
         ``"timeline_index < 5"``); filter loaded rows with ``QueryEvents``.
+    exclude_events : str, tuple of str, or None
+        Types and subclasses to omit before validation and caching.
 
     Examples
     --------
@@ -288,11 +277,11 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
     """
 
     CACHE_TYPE: tp.ClassVar[str | None] = "ValidatedParquet"
-
     path: Path
     timelines: TimelineLoader = TimelineLoader()
     version: str = ""
     query: base.Query | None = None
+    exclude_events: str | tuple[str, ...] | None = None
 
     # internal
     _cls_string: str = ""  # cache
@@ -300,6 +289,7 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
         None  # iter_timelines() memo; dropped at pickle
     )
     _inline_loader: TimelineLoader | None = None
+    _register_study: tp.ClassVar[bool] = False
 
     # Class level info
     _info: tp.ClassVar[None | StudyInfo] = None  # for easy testing
@@ -310,7 +300,7 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
     description: tp.ClassVar[str] = ""
 
     @classmethod
-    def catalog(cls) -> dict[str, tp.Type["Study"]]:
+    def catalog(cls) -> dict[str, type["Study"]]:
         """All registered Study subclasses, keyed by name.
 
         Triggers lazy imports so that studies from all installed
@@ -413,6 +403,39 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
         # )
         # return pd.DataFrame([event])
 
+    def _add_fmri_derivatives(
+        self, timeline: dict[str, tp.Any], events: pd.DataFrame
+    ) -> pd.DataFrame:
+        """Append one ``Fmri`` event per derivative file of the timeline's run.
+
+        The run is the raw BOLD event of ``events``, else :meth:`_fmri_run`.
+        Derivative trees are discovered under ``path`` (see
+        :mod:`neuralset.events.fmri_derivatives`). Timelines without a run, or
+        that already include derivatives, are unchanged. Override to skip some
+        timelines.
+        """
+        if fmri_derivatives.has_raw_bold(events):
+            # Case 1: the study emits a raw BOLD; match its derivatives by file name.
+            trees = fmri_derivatives.find_derivatives(self.path)
+            return fmri_derivatives.augment_events(events, trees)
+        run = self._fmri_run(timeline)
+        if run is None:
+            # Case 3: no raw BOLD and no declared run; nothing to add.
+            return events
+        # Case 2: no raw BOLD, but the study declares its run (preprocessed data only).
+        trees = fmri_derivatives.find_derivatives(self.path)
+        return fmri_derivatives.add_run_events(events, trees, run)
+
+    def _fmri_run(self, timeline: dict[str, tp.Any]) -> dict[str, tp.Any] | None:
+        """The timeline's BIDS run, for studies without raw BOLD files.
+
+        Override to return ``{"entities": {...}, "frequency": ..., ...}``: BIDS
+        entities as written in the derivative file names (those not given match
+        any value), and the fields copied to its ``Fmri`` events (see
+        :func:`neuralset.events.fmri_derivatives.add_run_events`).
+        """
+        return None
+
     def _download(self, overwrite: bool = False) -> None:
         """Download dataset.
 
@@ -433,7 +456,10 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
         # The study subfolder is settled in ``model_post_init`` (see there), so
         # ``download()`` never reassigns ``self.path`` and is safe to call on a
         # frozen post-``run()`` instance.
-        self.path.mkdir(parents=True, exist_ok=True)
+        if not self.path.parent.exists():
+            msg = f"Parent folder {self.path.parent} of {type(self).__name__}.path"
+            raise RuntimeError(f"{msg} must exist first.")
+        self.path.mkdir(exist_ok=True)
         self._download(**kwargs)
         if not self.path.exists():
             raise RuntimeError(f"Path does not exist: {self.path}")
@@ -442,16 +468,21 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
         if not any(self.path.iterdir()):
             raise RuntimeError(f"Directory is empty: {self.path}")
         logger.info(f"Success: Study downloaded to {self.path}.")
-        if hasattr(base.Step, "lookup"):  # exca >=0.5.24
-            self.lookup().clear_cache()  # type: ignore[attr-defined]
-        else:
-            self.clear_cache()  # type: ignore
+        self.lookup().clear_cache()
 
     def _cls_kwargs(self) -> dict[str, tp.Any]:
         """Descriptor for the study instance parametrization"""
         cls_kwargs: tp.Any = self.model_dump(serialize_as_any=True, exclude_defaults=True)
         # Exclude standard fields from class kwargs
-        for p in ["infra", "timelines", "version", "path", "name", "query"]:
+        for p in [
+            "infra",
+            "timelines",
+            "version",
+            "path",
+            "name",
+            "query",
+            "exclude_events",
+        ]:
             cls_kwargs.pop(p, None)
         if cls_kwargs:
             # should the class parameter be part of the timeline? or does
@@ -477,9 +508,9 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
 
     def model_post_init(self, log__: tp.Any) -> None:
         super().model_post_init(log__)
-        if type(self) is Study:
+        if not type(self)._register_study:
             raise TypeError(
-                "Study cannot be instantiated directly — use a subclass, "
+                f"{type(self).__name__} cannot be instantiated directly — use a subclass, "
                 "or pass name= to dispatch: Study(name='MyStudy2024', path=...)"
             )
         name = self.__class__.__name__
@@ -489,10 +520,12 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
             self.path = self.path / name
         STUDY_PATHS[self.__class__.__name__] = self.path  # record for path lookup
 
-    def __init_subclass__(cls, **kwargs: tp.Any) -> None:
+    def __init_subclass__(cls, *, register: bool = True, **kwargs: tp.Any) -> None:
         name = cls.__name__
         super().__init_subclass__(**kwargs)
-        if not name.startswith("_"):
+        # The opt-out applies only to this class, not its named subclasses.
+        cls._register_study = register
+        if register and not name.startswith("_"):
             existing = STUDIES.get(name)
             if existing is not None and existing is not cls:
                 raise RuntimeError(
@@ -522,7 +555,10 @@ class Study(patterns.Scatter, base.Step):  # type: ignore[misc]
         cls_name = self.__class__.__name__
         if "subject" not in timeline:
             raise RuntimeError("timeline dict must contain 'subject' key")
-        out = self._load_timeline_events(timeline)
+        out = self._add_fmri_derivatives(timeline, self._load_timeline_events(timeline))
+        if self.exclude_events is not None:
+            names = etypes.EventTypesHelper(self.exclude_events).names
+            out = out.loc[~out.type.isin(names)].copy()
         # Core columns are always overwritten
         out.loc[:, "subject"] = f"{cls_name}/{timeline['subject']}"
         out.loc[:, "timeline"] = self._to_timeline_string(timeline)

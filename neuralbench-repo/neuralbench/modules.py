@@ -60,38 +60,6 @@ class LoraConfig(pydantic.BaseModel):
         )
 
 
-# TODO: delete through route_bypassed_qkv_lora once the braindecode floor is > 1.8.1 (braindecode#1194)
-class _AddDelta(nn.Module):
-    def __init__(self, delta: torch.Tensor) -> None:
-        super().__init__()
-        self.delta = delta
-
-    def forward(self, weight: torch.Tensor) -> torch.Tensor:
-        return weight + self.delta
-
-
-def _merge_qkv_lora(attn: nn.Module, args: tp.Any) -> None:
-    qkv: tp.Any = attn.qkv  # a peft LoraLayer
-    if qkv.disable_adapters or qkv.merged:
-        return
-    delta = sum(
-        qkv.get_delta_weight(name) for name in qkv.active_adapters if name in qkv.lora_A
-    )
-    if isinstance(delta, torch.Tensor):
-        nn.utils.parametrize.register_parametrization(
-            qkv.base_layer, "weight", _AddDelta(delta)
-        )
-
-
-def _unmerge_qkv_lora(attn: nn.Module, args: tp.Any, output: tp.Any) -> None:
-    qkv: tp.Any = attn.qkv
-    base = qkv.base_layer
-    if nn.utils.parametrize.is_parametrized(base, "weight"):
-        nn.utils.parametrize.remove_parametrizations(
-            base, "weight", leave_parametrized=False
-        )
-
-
 _MHA_FASTPATH_STATES: list[bool] = []
 
 
@@ -102,30 +70,6 @@ def _disable_mha_fastpath(module: nn.Module, args: tp.Any) -> None:
 
 def _restore_mha_fastpath(module: nn.Module, args: tp.Any, output: tp.Any) -> None:
     torch.backends.mha.set_fastpath_enabled(_MHA_FASTPATH_STATES.pop())
-
-
-def route_bypassed_qkv_lora(model: nn.Module) -> int:
-    """Make LoRA on ``qkv`` reach BEiT-style attention; return the modules patched.
-
-    BEiT-style attention (LaBraM, EEG-DINO) reads ``qkv.weight`` through
-    ``F.linear`` and never calls ``qkv``; each forward sees ``W + delta`` instead.
-    No-op on braindecode > 1.8.1, whose LaBraM calls ``self.qkv(x)`` so peft
-    already applies the delta (patching would apply it twice).
-    """
-    import braindecode
-    from packaging.version import Version
-    from peft.tuners.lora import Linear as LoraLinear
-
-    if Version(braindecode.__version__) > Version("1.8.1"):
-        return 0
-
-    patched = 0
-    for attn in model.modules():
-        if isinstance(getattr(attn, "qkv", None), LoraLinear) and hasattr(attn, "q_bias"):
-            attn.register_forward_pre_hook(_merge_qkv_lora)
-            attn.register_forward_hook(_unmerge_qkv_lora, always_call=True)
-            patched += 1
-    return patched
 
 
 class IndexSelect(nn.Module):
@@ -143,19 +87,36 @@ class IndexSelect(nn.Module):
         return out
 
 
+def _real_tokens(x: torch.Tensor) -> torch.Tensor:
+    """``(B, *token_dims)`` mask of the tokens of *x* that are not all zero.
+
+    A brain model zeroes the tokens of its padding (e.g. padded channels), which
+    the pooling skips.
+    """
+    return x.abs().amax(dim=-1) > 0
+
+
+def _token_mean(x: torch.Tensor, dim: int | tuple[int, ...]) -> torch.Tensor:
+    real = _real_tokens(x).unsqueeze(-1).to(x.dtype)
+    # a sample without a real token pools to zero, as a plain mean of its zeros
+    return (x * real).sum(dim=dim) / real.sum(dim=dim).clamp(min=1)
+
+
 class Mean(nn.Module):
-    """Reduce a tensor by averaging over one or more dimensions."""
+    """Reduce a tensor by averaging over one or more token dimensions, skipping
+    all-zero (padding) tokens."""
 
     def __init__(self, dim: int | tuple[int, ...]) -> None:
         super().__init__()
         self.dim = dim
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return x.mean(dim=self.dim)
+        return _token_mean(x, self.dim)
 
 
 class ConcatGroupedMean(nn.Module):
-    """Split a tensor into ``n_splits`` groups along ``dim``, average each group, then concatenate."""
+    """Split a tensor into ``n_splits`` groups along ``dim``, average each group's
+    non-zero tokens, then concatenate."""
 
     def __init__(self, dim: int, n_splits: int) -> None:
         super().__init__()
@@ -165,10 +126,24 @@ class ConcatGroupedMean(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return torch.concat(
             [
-                xi.mean(dim=self.dim)
+                _token_mean(xi, self.dim)
                 for xi in torch.tensor_split(x, self.n_splits, dim=self.dim)
             ],
             dim=self.dim,
+        )
+
+
+def _require_rank(
+    aggregation: str | int,
+    output_size: torch.Size,
+    allowed: tuple[int, ...],
+) -> None:
+    """Raise if *aggregation* cannot act on a per-sample output of this rank."""
+    if len(output_size) not in allowed:
+        expected = " or ".join(f"{rank}-D" for rank in allowed)
+        raise ValueError(
+            f"aggregation={aggregation!r} needs a {expected} per-sample brain "
+            f"model output, got {tuple(output_size)}."
         )
 
 
@@ -183,7 +158,8 @@ def _flatten_tokens(x: torch.Tensor) -> torch.Tensor:
 
 
 class AttentivePool(nn.Module):
-    """Pool tokens with a single learnable query via multi-head cross-attention.
+    """Pool tokens with a single learnable query via multi-head cross-attention,
+    all-zero (padding) tokens masked out.
 
     The attentive-probe read-out for frozen SSL features (cf. the MAE / V-JEPA
     attentive pooler), without the surrounding transformer MLP/LayerNorm/residual.
@@ -209,7 +185,12 @@ class AttentivePool(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = _flatten_tokens(x)  # (B, n_tokens, emb)
         query = self.query.expand(x.shape[0], -1, -1)
-        pooled, _ = self.attn(query, x, x, need_weights=False)  # (B, 1, emb)
+        padding = ~_real_tokens(x)
+        # a sample without a real token attends to all of them, as unmasked
+        padding = padding & ~padding.all(dim=1, keepdim=True)
+        pooled, _ = self.attn(
+            query, x, x, key_padding_mask=padding, need_weights=False
+        )  # (B, 1, emb)
         return pooled.squeeze(1)
 
 
@@ -369,7 +350,7 @@ class ChannelProjection(pydantic.BaseModel):
             "(missing: %s); %d/%d input channels contribute.",
             len(covered),
             self.n_target_channels,
-            missing if missing else "none",
+            missing or "none",
             sum(1 for canon in canon_inputs if canon in target_upper_to_idx),
             n_in,
         )
@@ -457,9 +438,9 @@ class ChannelProjection(pydantic.BaseModel):
             self.n_target_channels,
             len(partial),
             len(missing),
-            fully_covered if fully_covered else "none",
-            partial if partial else "none",
-            missing if missing else "none",
+            fully_covered or "none",
+            partial or "none",
+            missing or "none",
         )
 
         with torch.no_grad():
@@ -503,6 +484,11 @@ class DownstreamWrapper(pydantic.BaseModel):
         channels to a fixed number of target channels.  Supply a ``ChannelMerger``
         for position-based spatial attention, or a ``ChannelProjection`` for a
         simple Conv1d(kernel_size=1) linear mixing.  Default is None.
+    preprocess_after_adapter : bool, optional
+        If True, ``on_the_fly_preprocessor`` runs on the channel adapter's output
+        instead of its input, e.g. when the model expects scaling of the derived
+        channels (BIOT's bipolar montage).  Requires both to be set.
+        Default is False.
     model_output_key : str | int | None, optional
         Key or index to extract from model output dictionary. If None, assumes the model returns a
         tensor directly. Default is None.
@@ -524,6 +510,8 @@ class DownstreamWrapper(pydantic.BaseModel):
         ``"first"`` selects only the first timestep/token;
         an ``int`` splits into n groups, averages each group, then concatenates;
         ``None`` performs no aggregation (required by ``probe_config="attention"``).
+        ``"mean"``, the int splits and ``probe_config="attention"`` leave out
+        all-zero tokens, the padding a brain model zeroes.
         When ``probe_layer`` is set, the captured activation is canonicalised to
         batch-first before aggregation (see ``probe_batch_dim``), so these
         semantics are identical for intermediate and final outputs.
@@ -567,6 +555,7 @@ class DownstreamWrapper(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid")
     on_the_fly_preprocessor: OnTheFlyPreprocessor | None = None
     channel_adapter_config: ChannelMerger | ChannelProjection | None = None
+    preprocess_after_adapter: bool = False
     model_output_key: str | int | None = None
     layers_to_freeze: list[str] | None = None
     layers_to_unfreeze: list[str] | tp.Literal["last"] | None = None
@@ -594,6 +583,15 @@ class DownstreamWrapper(pydantic.BaseModel):
         if self.layers_to_freeze is not None and self.layers_to_unfreeze is not None:
             raise ValueError(
                 "Only one of layers_to_freeze and layers_to_unfreeze can be specified at once."
+            )
+
+        if self.preprocess_after_adapter and (
+            self.on_the_fly_preprocessor is None or self.channel_adapter_config is None
+        ):
+            raise ValueError(
+                "preprocess_after_adapter=True requires both on_the_fly_preprocessor "
+                f"and channel_adapter_config; got {self.on_the_fly_preprocessor!r} and "
+                f"{self.channel_adapter_config!r}."
             )
 
         if self.probe_layer is not None and self.model_output_key is not None:
@@ -688,6 +686,7 @@ class DownstreamWrapper(pydantic.BaseModel):
             preprocessor=preprocessor,
             channel_adapter=channel_adapter,
             adapter_needs_positions=adapter_needs_positions,
+            preprocess_after_adapter=self.preprocess_after_adapter,
             model_output_key=self.model_output_key,
             wrapper_n_outputs=n_outputs,
             layers_to_freeze=self.layers_to_freeze,
@@ -723,10 +722,6 @@ class DownstreamWrapper(pydantic.BaseModel):
             wrapper_model.wrapped_model.register_forward_hook(
                 _restore_mha_fastpath, always_call=True
             )
-            if route_bypassed_qkv_lora(wrapper_model.wrapped_model) and (
-                self.lora_config.lora_dropout
-            ):
-                LOGGER.warning("lora_dropout is not applied to BEiT-style qkv adapters.")
 
         # Sanity check (wrapper handles preprocessing internally)
         wrapper_output = wrapper_model(**dummy_batch)
@@ -774,7 +769,8 @@ class DownstreamWrapperModel(nn.Module):
     """Wrapper for downstream evaluation of pretrained models.
 
     Handles the full pipeline: optional preprocessing -> channel adapter ->
-    model -> output key selection -> aggregation -> probe.
+    model -> output key selection -> aggregation -> probe (preprocessing
+    follows the adapter when ``preprocess_after_adapter``).
     """
 
     def reset_state(self) -> None:
@@ -791,6 +787,7 @@ class DownstreamWrapperModel(nn.Module):
         preprocessor: nn.Module | None = None,
         channel_adapter: nn.Module | None = None,
         adapter_needs_positions: bool = False,
+        preprocess_after_adapter: bool = False,
         layers_to_freeze: list[str] | None = None,
         layers_to_unfreeze: list[str] | tp.Literal["last"] | None = None,
         strict_matching: bool = True,
@@ -806,6 +803,7 @@ class DownstreamWrapperModel(nn.Module):
         self.preprocessor = preprocessor
         self.channel_adapter = channel_adapter
         self._adapter_needs_positions = adapter_needs_positions
+        self._preprocess_after_adapter = preprocess_after_adapter
         self.wrapped_model = model
         self.model_output_key = model_output_key
 
@@ -903,35 +901,42 @@ class DownstreamWrapperModel(nn.Module):
         if aggregation is None:
             self.aggregation = nn.Identity()
             return brain_model_output_size.numel()
-        elif aggregation == "flatten":
+        if aggregation == "flatten":
             self.aggregation = nn.Flatten(start_dim=1)
             return brain_model_output_size.numel()
-        elif aggregation == "first":
-            assert len(brain_model_output_size) == 2
-            self.aggregation = IndexSelect(dim=1, index=torch.LongTensor([0]))
-            return brain_model_output_size[1]
-        elif aggregation == "mean":
-            if len(brain_model_output_size) == 1:  # already pooled, e.g. BIOT
+
+        # rank-1 output is an already-pooled embedding (e.g. BIOT): "mean" is a no-op
+        if len(brain_model_output_size) == 1:
+            if aggregation == "mean":
                 self.aggregation = nn.Identity()
                 return brain_model_output_size.numel()
-            dim: int | tuple[int, ...] = 1
-            if len(brain_model_output_size) == 2:  # (n_patches, emb_dim)
-                dim = 1
-            elif len(brain_model_output_size) == 3:  # (n_chans, n_patches, emb_dim)
-                dim = (1, 2)
-            else:
-                raise ValueError(
-                    f"aggregation='mean' requires model output of 2D, 3D or 4D "
-                    f"(got brain_model_output_size={brain_model_output_size})"
-                )
+            raise ValueError(
+                f"aggregation={aggregation!r} needs a token axis to reduce, but "
+                f"the brain model output is already pooled (per-sample shape "
+                f"{tuple(brain_model_output_size)}). Use 'mean', 'flatten' or "
+                f"null for pooled-embedding models."
+            )
+
+        if aggregation == "first":
+            _require_rank(aggregation, brain_model_output_size, (2,))
+            self.aggregation = IndexSelect(dim=1, index=torch.LongTensor([0]))
+            return brain_model_output_size[1]
+        if aggregation == "mean":
+            _require_rank(aggregation, brain_model_output_size, (2, 3))
+            # (n_patches, emb_dim) or (n_chans, n_patches, emb_dim)
+            dim: int | tuple[int, ...] = (
+                1 if len(brain_model_output_size) == 2 else (1, 2)
+            )
             self.aggregation = Mean(dim=dim)
             return brain_model_output_size[-1]
-        elif isinstance(aggregation, int):
-            assert len(brain_model_output_size) == 2
+        if isinstance(aggregation, int):
+            _require_rank(aggregation, brain_model_output_size, (2,))
             self.aggregation = ConcatGroupedMean(dim=1, n_splits=aggregation)
             return aggregation * brain_model_output_size[1]
-        else:
-            raise NotImplementedError()
+        raise ValueError(
+            f"unsupported aggregation={aggregation!r}; expected 'flatten', "
+            f"'mean', 'first', an int number of splits, or null."
+        )
 
     def _build_probe(
         self,
@@ -959,33 +964,43 @@ class DownstreamWrapperModel(nn.Module):
                 output_size=n_outputs,
             )
 
-    def forward(self, *args, return_embedding: bool = False, **kwargs) -> torch.Tensor:
-        if self.preprocessor is not None:
-            if args:
-                x, *rest_args = args
-                x, ch_pos = self.preprocessor(x, kwargs.get("channel_positions"))
-                args = (x, *rest_args)
-            else:
-                input_key = next(iter(kwargs))
-                x = kwargs[input_key]
-                x, ch_pos = self.preprocessor(x, kwargs.get("channel_positions"))
-                kwargs = {**kwargs, input_key: x}
-            if ch_pos is not None and "channel_positions" in kwargs:
-                kwargs["channel_positions"] = ch_pos
-
-        if self.channel_adapter is not None:
+    def _preprocess(self, args: tuple, kwargs: dict) -> tuple[tuple, dict]:
+        assert self.preprocessor is not None
+        if args:
+            x, *rest_args = args
+            x, ch_pos = self.preprocessor(x, kwargs.get("channel_positions"))
+            args = (x, *rest_args)
+        else:
             input_key = next(iter(kwargs))
             x = kwargs[input_key]
-            if self._adapter_needs_positions:
-                subject_ids = kwargs.get(
-                    "subject_ids",
-                    torch.zeros(x.shape[0], dtype=torch.long, device=x.device),
-                )
-                ch_pos = kwargs.get("channel_positions")
-                x = self.channel_adapter(x, subject_ids, ch_pos)
-            else:
-                x = self.channel_adapter(x)
+            x, ch_pos = self.preprocessor(x, kwargs.get("channel_positions"))
             kwargs = {**kwargs, input_key: x}
+        if ch_pos is not None and "channel_positions" in kwargs:
+            kwargs["channel_positions"] = ch_pos
+        return args, kwargs
+
+    def _adapt_channels(self, kwargs: dict) -> dict:
+        assert self.channel_adapter is not None
+        input_key = next(iter(kwargs))
+        x = kwargs[input_key]
+        if self._adapter_needs_positions:
+            subject_ids = kwargs.get(
+                "subject_ids",
+                torch.zeros(x.shape[0], dtype=torch.long, device=x.device),
+            )
+            ch_pos = kwargs.get("channel_positions")
+            x = self.channel_adapter(x, subject_ids, ch_pos)
+        else:
+            x = self.channel_adapter(x)
+        return {**kwargs, input_key: x}
+
+    def forward(self, *args, return_embedding: bool = False, **kwargs) -> torch.Tensor:
+        if self.preprocessor is not None and not self._preprocess_after_adapter:
+            args, kwargs = self._preprocess(args, kwargs)
+        if self.channel_adapter is not None:
+            kwargs = self._adapt_channels(kwargs)
+        if self.preprocessor is not None and self._preprocess_after_adapter:
+            args, kwargs = self._preprocess(args, kwargs)
 
         if not self._inner_accepts_var_kwargs:
             kwargs = {k: v for k, v in kwargs.items() if k in self._inner_param_names}

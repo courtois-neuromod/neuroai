@@ -96,82 +96,16 @@ class _CNeuroModStudy(study.Study):
         Must be implemented by every study, for all the repositories it uses
         (BIDS, fMRIPrep, and e.g. stimuli / annotations): the layout differs
         between cneuromod datasets.
-        Every repository named in a ``*_REPO`` class attribute must be a key, and
-        every glob must match at least one file (both checked by :meth:`_download`).
+        Every repository named in a ``*_REPO`` class attribute must be a key
+        (checked by :meth:`_download`). A glob that matches no file fetches
+        nothing; ``download.Datalad`` only warns when a repository's whole
+        selection is empty.
 
         Note: the file names selected here are spelled out again by the loading
         code (:meth:`iter_timelines`, :meth:`_load_fmri_event`, the stimulus /
         transcript paths), so both must be kept in sync.
         """
         raise NotImplementedError
-
-    def _clone_repo(self, repo: str, repo_url: str) -> Path:
-        """Clone a DataLad repository into ``download/<repo>/``, unless already cloned.
-
-        Only the git-annex pointers are cloned, not the file content.
-
-        Parameters
-        ----------
-        repo : str
-            Repository name, e.g. ``"movie10.fmriprep"``.
-        repo_url : str
-            Clone URL, e.g. ``"https://github.com/courtois-neuromod/movie10.fmriprep.git"``.
-
-        Returns
-        -------
-        Path
-            The local clone, ``{study path}/download/<repo>/``.
-        """
-        # This guards against the empty-selection bug raised in issue #282
-        # that triggers whole-dataset download.
-        # TODO: to be removed once upstream issue is fixed.
-        import datalad.api as dlad
-
-        sub_path = self._repo_dir(repo)
-        if not sub_path.exists():
-            sub_path.parent.mkdir(parents=True, exist_ok=True)
-            dlad.clone(source=repo_url, path=sub_path)
-
-        return sub_path
-
-    def _check_glob_matches(
-        self, repo: str, repo_url: str, sub_path: Path, pattern: str
-    ) -> None:
-        """Raise if an include glob matches no file of a cloned repository.
-
-        Parameters
-        ----------
-        repo : str
-            Repository name, e.g. ``"movie10.fmriprep"``.
-        repo_url : str
-            Clone URL of the repository.
-        sub_path : Path
-            Local clone of the repository (see :meth:`_clone_repo`).
-        pattern : str
-            Dataset-relative include glob, e.g. ``"task-*_events.tsv"``.
-
-        Raises
-        ------
-        RuntimeError
-            If ``pattern`` matches no file under ``sub_path``.
-        """
-        # This guards against the empty-selection bug raised in issue #282
-        # that triggers whole-dataset download.
-        # TODO: to be removed once upstream issue is fixed.
-
-        # ``download.Datalad`` fetches the whole repository when its selection is
-        # empty, so each glob is checked before the download starts. The check uses
-        # the backend's own matcher (``Datalad._selected_paths``),
-        # so it selects exactly the files the download would.
-
-        matcher = download.Datalad(
-            study=repo, dset_dir=self.path, repo_url=repo_url, include=[pattern]
-        )
-        if not matcher._selected_paths(sub_path):
-            raise RuntimeError(
-                f"No file of {sub_path} matches the include glob {pattern!r}; "
-                "aborting rather than downloading the whole repository."
-            )
 
     def _selection_hash(self, globs: list[str]) -> str:
         """Return a hash of the include globs."""
@@ -205,12 +139,7 @@ class _CNeuroModStudy(study.Study):
             )
 
         for repo, include in includes.items():
-            # WORKAROUND 1: guard against the empty selection bug raised in issue #282
             repo_url = _CNEUROMOD_GH_URL.format(repo=repo)
-            sub_path = self._clone_repo(repo, repo_url)
-
-            for pattern in include:
-                self._check_glob_matches(repo, repo_url, sub_path, pattern)
 
             # WORKAROUND 2: guard against failed wider selection raised in issue #282
             selection = self._selection_hash(include)

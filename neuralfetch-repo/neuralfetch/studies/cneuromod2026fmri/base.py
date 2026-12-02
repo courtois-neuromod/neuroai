@@ -1,4 +1,3 @@
-import hashlib
 import json
 import logging
 import math
@@ -107,16 +106,6 @@ class _CNeuroModStudy(study.Study):
         """
         raise NotImplementedError
 
-    def _selection_hash(self, globs: list[str]) -> str:
-        """Return a hash of the include globs."""
-
-        # This guards against the failed wider selection bug raised in issue #282
-        # the success marker of download.Datalad is named after `study` and ignores `include`,
-        # so a later, different selection would be silently skipped.
-        # Name it after the selection instead; files already fetched are skipped by git-annex.
-        # TODO: to be removed once upstream issue is fixed.
-        return hashlib.sha1("\n".join(sorted(globs)).encode()).hexdigest()[:8]
-
     def _download(self, overwrite: bool = False) -> None:
         """Clone each DataLad repository and fetch only its selected files.
 
@@ -139,15 +128,10 @@ class _CNeuroModStudy(study.Study):
             )
 
         for repo, include in includes.items():
-            repo_url = _CNEUROMOD_GH_URL.format(repo=repo)
-
-            # WORKAROUND 2: guard against failed wider selection raised in issue #282
-            selection = self._selection_hash(include)
-
             download.Datalad(
-                study=f"{repo}-{selection}",
+                study=repo,
                 dset_dir=self.path,
-                repo_url=repo_url,
+                repo_url=_CNEUROMOD_GH_URL.format(repo=repo),
                 include=include,
                 threads=4,
             ).download(overwrite=overwrite)

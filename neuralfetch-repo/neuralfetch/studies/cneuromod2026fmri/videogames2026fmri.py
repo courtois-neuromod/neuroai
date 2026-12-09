@@ -9,9 +9,9 @@ class Mario(_CNeuroModVideoGameStudy):
     """
     Courtois NeuroMod — *Super Mario Bros* videogaming fMRI dataset.
 
-    Five subjects (sub-01, sub-02, sub-03, sub-05, sub-06) played Super Mario Bros (NES) 
+    Five subjects (sub-01, sub-02, sub-03, sub-05, sub-06) played Super Mario Bros (NES)
     while undergoing 3T fMRI. Each session included several runs each featuring multiple
-    naturalistic gameplays. 
+    naturalistic gameplays.
 
     Sessions were split into two phases (discovery and stable). During the discovery phase,
     participants played each game level in order. Each level had to be cleared at least once
@@ -38,8 +38,8 @@ class Mario(_CNeuroModVideoGameStudy):
     space:
         fMRIPrep output space (default ``"MNI152NLin2009cAsym"``).
     timeseries:
-        Define to model pre-extracted, masked, denoised and normalized timeseries, 
-        rather than the fMRIPrep BOLD derivatives. Select among ``"cneuromod2026"``, 
+        Define to model pre-extracted, masked, denoised and normalized timeseries,
+        rather than the fMRIPrep BOLD derivatives. Select among ``"cneuromod2026"``,
         ``"schaefer1000"`` (algonauts 2025 competition), ``"voxel_mni"`` or ``"voxel_native"``.
         (default ``None``) .
     subjects:
@@ -52,8 +52,8 @@ class Mario(_CNeuroModVideoGameStudy):
     -----
     The BIDS events TSV contains game events such as level starts, enemy
     encounters, and player deaths with their frame-accurate onsets.
-    
-    TODO: implement extraction of game annotations from 
+
+    TODO: implement extraction of game annotations from
     events.tsv files in bids repo
 
     Example
@@ -73,7 +73,6 @@ class Mario(_CNeuroModVideoGameStudy):
         "Includes frame-accurate game replays (.mp4)."
     )
     bibtex: tp.ClassVar[str] = _CNeuroModVideoGameStudy.bibtex
-
 
 
 class MarioStars(_CNeuroModVideoGameStudy):
@@ -105,8 +104,8 @@ class MarioStars(_CNeuroModVideoGameStudy):
     space:
         fMRIPrep output space (default ``"MNI152NLin2009cAsym"``).
     timeseries:
-        Define to model pre-extracted, masked, denoised and normalized timeseries, 
-        rather than the fMRIPrep BOLD derivatives. Select among ``"cneuromod2026"``, 
+        Define to model pre-extracted, masked, denoised and normalized timeseries,
+        rather than the fMRIPrep BOLD derivatives. Select among ``"cneuromod2026"``,
         ``"schaefer1000"`` (algonauts 2025 competition), ``"voxel_mni"`` or ``"voxel_native"``.
         (default ``None``) .
     subjects:
@@ -119,8 +118,8 @@ class MarioStars(_CNeuroModVideoGameStudy):
     -----
     The BIDS events TSV contains game events such as level starts, enemy
     encounters, and player deaths with their frame-accurate onsets.
-    
-    TODO: implement extraction of game annotations from 
+
+    TODO: implement extraction of game annotations from
     events.tsv files in bids repo
 
     Example
@@ -149,7 +148,7 @@ class Mario3(_CNeuroModVideoGameStudy):
     while undergoing 3T fMRI. Each session included several runs featuring multiple
     naturalistic gameplays.
 
-    Sessions were split into two phases. During the discovery phase, participants played each 
+    Sessions were split into two phases. During the discovery phase, participants played each
     game level in order. Each level had to be cleared at least once before the participant could
     play the next level, until they finished the entire game.
 
@@ -174,8 +173,8 @@ class Mario3(_CNeuroModVideoGameStudy):
     space:
         fMRIPrep output space (default ``"MNI152NLin2009cAsym"``).
     timeseries:
-        Define to model pre-extracted, masked, denoised and normalized timeseries, 
-        rather than the fMRIPrep BOLD derivatives. Select among ``"cneuromod2026"``, 
+        Define to model pre-extracted, masked, denoised and normalized timeseries,
+        rather than the fMRIPrep BOLD derivatives. Select among ``"cneuromod2026"``,
         ``"schaefer1000"`` (algonauts 2025 competition), ``"voxel_mni"`` or ``"voxel_native"``.
         (default ``None``) .
     subjects:
@@ -188,8 +187,8 @@ class Mario3(_CNeuroModVideoGameStudy):
     -----
     The BIDS events TSV contains game events such as level starts, enemy
     encounters, and player deaths with their frame-accurate onsets.
-    
-    TODO: implement extraction of game annotations from 
+
+    TODO: implement extraction of game annotations from
     events.tsv files in bids repo
 
     Example

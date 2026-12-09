@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 import typing as tp
-import pandas as pd
 from pathlib import Path
 
-from .base import _CNeuroModMovieStudy, DEFAULT_SPACE
+import pandas as pd
+
+from .base import DEFAULT_SPACE, _CNeuroModMovieStudy
 
 
 class Movie10(_CNeuroModMovieStudy):
@@ -137,7 +137,7 @@ class Movie10(_CNeuroModMovieStudy):
 class Friends(_CNeuroModMovieStudy):
     """Courtois NeuroMod — *Friends* TV-watching fMRI dataset.
 
-    Six subjects watched seasons 1-6 of the Friends sitcom (~50 hours of 
+    Six subjects watched seasons 1-6 of the Friends sitcom (~50 hours of
     naturalistic movie watching) across many scanning sessions while undergoing
     3T fMRI. Subject 04 watched seasons 1-4.
 
@@ -206,7 +206,7 @@ class Friends(_CNeuroModMovieStudy):
             ],
             # segments of seasons 1-6 only
             self.STIMULI_REPO: ["s[1-6]/friends_s0[1-6]e[0-9][0-9][a-e].mkv"],
-            # one transcript per segment 
+            # one transcript per segment
             self.TRANSCRIPTS_REPO: [
                 "automated_transcription/s[1-6]/*_model-AA_desc-wUtter_transcript.json"
             ],

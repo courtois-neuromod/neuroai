@@ -52,9 +52,9 @@ class _CNeuroModStudy(study.Study):
     )
     bibtex: tp.ClassVar[str] = """
     @article{boyle2020CCNposter,
-        title={CNeuroMod, an open fMRI dataset with diverse naturalistic & 
+        title={CNeuroMod, an open fMRI dataset with diverse naturalistic &
         controlled tasks to build NeuroAI models},
-        author={Boyle, Julie and Pinsard, Basile and St-Laurent, Marie 
+        author={Boyle, Julie and Pinsard, Basile and St-Laurent, Marie
         and Bellec, Lune},
         howpublished = {Poster presented at the OHBM 2026 Annual Meeting},
         address      = {Bordeaux, France},

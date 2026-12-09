@@ -60,12 +60,13 @@ class Mario(_CNeuroModVideoGameStudy):
     --------
     >>> study = Mario(path="path/to/cneuromod.all")
     >>> events = study.run()
+
+    Not implemented yet.
     """
 
     TASK: tp.ClassVar[str] = "mario"
     BIDS_REPO: tp.ClassVar[str] = "mario"
     FMRIPREP_REPO: tp.ClassVar[str] = "mario.fmriprep"
-    TIMESERIES_REPO: tp.ClassVar[str] = "mario.timeseries"
 
     dataset_name: tp.ClassVar[str] = "CNeuroMod Mario"
     description: tp.ClassVar[str] = (
@@ -73,6 +74,9 @@ class Mario(_CNeuroModVideoGameStudy):
         "Includes frame-accurate game replays (.mp4)."
     )
     bibtex: tp.ClassVar[str] = _CNeuroModVideoGameStudy.bibtex
+
+    def iter_timelines(self) -> tp.Iterator[dict[str, tp.Any]]:
+        raise NotImplementedError("Mario is not implemented yet.")
 
 
 class MarioStars(_CNeuroModVideoGameStudy):
@@ -126,12 +130,13 @@ class MarioStars(_CNeuroModVideoGameStudy):
     --------
     >>> study = MarioStars(path="path/to/cneuromod.all")
     >>> events = study.run()
+
+    Not implemented yet.
     """
 
     TASK: tp.ClassVar[str] = "mariostars"
     BIDS_REPO: tp.ClassVar[str] = "mariostars"
     FMRIPREP_REPO: tp.ClassVar[str] = "mariostars.fmriprep"
-    TIMESERIES_REPO: tp.ClassVar[str] = "mariostars.timeseries"
 
     dataset_name: tp.ClassVar[str] = "CNeuroMod MarioStars"
     description: tp.ClassVar[str] = (
@@ -139,6 +144,9 @@ class MarioStars(_CNeuroModVideoGameStudy):
         "Includes frame-accurate game replays (.mp4)."
     )
     bibtex: tp.ClassVar[str] = _CNeuroModVideoGameStudy.bibtex
+
+    def iter_timelines(self) -> tp.Iterator[dict[str, tp.Any]]:
+        raise NotImplementedError("MarioStars is not implemented yet.")
 
 
 class Mario3(_CNeuroModVideoGameStudy):
@@ -195,12 +203,13 @@ class Mario3(_CNeuroModVideoGameStudy):
     --------
     >>> study = Mario3(path="path/to/cneuromod.all")
     >>> events = study.run()
+
+    Not implemented yet.
     """
 
     TASK: tp.ClassVar[str] = "mario3"
     BIDS_REPO: tp.ClassVar[str] = "mario3"
     FMRIPREP_REPO: tp.ClassVar[str] = "mario3.fmriprep"
-    TIMESERIES_REPO: tp.ClassVar[str] = "mario3.timeseries"
 
     dataset_name: tp.ClassVar[str] = "CNeuroMod Mario3"
     description: tp.ClassVar[str] = (
@@ -208,3 +217,6 @@ class Mario3(_CNeuroModVideoGameStudy):
         "Includes frame-accurate game replays (.mp4)."
     )
     bibtex: tp.ClassVar[str] = _CNeuroModVideoGameStudy.bibtex
+
+    def iter_timelines(self) -> tp.Iterator[dict[str, tp.Any]]:
+        raise NotImplementedError("Mario3 is not implemented yet.")

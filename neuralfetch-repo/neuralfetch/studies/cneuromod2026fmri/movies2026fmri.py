@@ -88,17 +88,6 @@ class Movie10(_CNeuroModMovieStudy):
     # Event loading
     # -----------------------------------------------------------------
 
-    def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
-        """
-        Return the full path of the segmented movie file (.mkv) shown during a
-        given run ('timeline').
-        """
-        stimulus_fp = (
-            self._repo_dir(self.STIMULI_REPO) / self._get_bids_event(timeline).stim_file
-        )
-        self._check_file_exists(stimulus_fp)
-        return stimulus_fp
-
     def _get_transcript_path(self, timeline: dict[str, tp.Any]) -> Path:
         """
         Return the full path of the transcript file (.json) for a given movie segment.
@@ -195,17 +184,6 @@ class Friends(_CNeuroModMovieStudy):
     # -----------------------------------------------------------------
     # Event loading
     # -----------------------------------------------------------------
-
-    def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
-        """
-        Return the full path of the episode segment file (.mkv) shown during a
-        given run ('timeline').
-        """
-        stimulus_fp = (
-            self._repo_dir(self.STIMULI_REPO) / self._get_bids_event(timeline).stim_file
-        )
-        self._check_file_exists(stimulus_fp)
-        return stimulus_fp
 
     def _get_transcript_path(self, timeline: dict[str, tp.Any]) -> Path:
         """

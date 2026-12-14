@@ -275,8 +275,16 @@ class _CNeuroModAudioStudy(_CNeuroModStudy):
         return events.iloc[0]
 
     def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
-        """Stimulus file (e.g. audio ``.wav``, video ``.mkv``) presented during the timeline."""
-        raise NotImplementedError
+        """Stimulus file (e.g. audio ``.wav``, video ``.mkv``) presented during the timeline.
+
+        Default: the ``stim_file`` of the BIDS ``events.tsv``, relative to the stimuli
+        repository.
+        """
+        stimulus_fp = (
+            self._repo_dir(self.STIMULI_REPO) / self._get_bids_event(timeline).stim_file
+        )
+        self._check_file_exists(stimulus_fp)
+        return stimulus_fp
 
     def _get_stimulus_onset(self, timeline: dict[str, tp.Any]) -> float:
         """Onset of the stimulus, in seconds from the start of the run.

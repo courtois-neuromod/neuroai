@@ -283,7 +283,7 @@ class _CNeuroModAudioStudy(_CNeuroModStudy):
 
         The ``onset`` of the BIDS ``events.tsv``.
         """
-        raise NotImplementedError
+        return float(self._get_bids_event(timeline).onset)
 
     def _get_transcript_path(self, timeline: dict[str, tp.Any]) -> Path:
         """Transcript (``.json``) of the stimulus presented during the timeline."""

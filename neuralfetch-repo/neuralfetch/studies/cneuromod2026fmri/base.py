@@ -298,12 +298,12 @@ class _CNeuroModAudioStudy(_CNeuroModStudy):
         raise NotImplementedError
 
     def _get_transcript_language(self, timeline: dict[str, tp.Any]) -> str:
-        """Language of the transcript (e.g. ``"english"``).
+        """Language of the transcript, as an ISO1 code (e.g. ``"en"``).
 
         A method rather than a constant, as it can change per run.
         Override for non-English studies.
         """
-        return "english"
+        return "en"
 
     def _get_stimulus_event(self, timeline: dict[str, tp.Any]) -> dict[str, tp.Any]:
         """Stimulus event of the timeline: an ``Audio`` event (``.wav``).

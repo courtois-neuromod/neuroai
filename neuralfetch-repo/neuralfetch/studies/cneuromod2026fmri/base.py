@@ -251,6 +251,29 @@ class _CNeuroModAudioStudy(_CNeuroModStudy):
     STIMULI_REPO: tp.ClassVar[str] = ""
     TRANSCRIPTS_REPO: tp.ClassVar[str] = ""
 
+    def _get_bids_events_path(self, timeline: dict[str, tp.Any]) -> Path:
+        """BIDS events file describing the stimulus of the timeline.
+
+        Default: one file per task at the BIDS root (e.g. ``task-bourne01_events.tsv``).
+        Override when the events file is per run.
+        """
+        return self._repo_dir(self.BIDS_REPO) / f"task-{timeline['task']}_events.tsv"
+
+    def _get_bids_event(self, timeline: dict[str, tp.Any]) -> pd.Series:
+        """
+        Return the single row of the timeline's BIDS events file.
+        e.g. task-bourne01_events.tsv: onset=0, duration=603.07, stim_file=bourne/bourne01.mkv
+
+        Raises
+        ------
+        RuntimeError: If the BIDS events file does not contain exactly one event.
+        """
+        events_fp = self._get_bids_events_path(timeline)
+        events = pd.read_csv(events_fp, sep="\t")
+        if len(events) != 1:
+            raise RuntimeError(f"Expected one event in {events_fp}, got {len(events)}")
+        return events.iloc[0]
+
     def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
         """Stimulus file (e.g. audio ``.wav``, video ``.mkv``) presented during the timeline."""
         raise NotImplementedError

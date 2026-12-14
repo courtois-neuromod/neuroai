@@ -3,8 +3,6 @@ from __future__ import annotations
 import typing as tp
 from pathlib import Path
 
-import pandas as pd
-
 from .base import DEFAULT_SPACE, _CNeuroModMovieStudy
 
 
@@ -89,21 +87,6 @@ class Movie10(_CNeuroModMovieStudy):
     # -----------------------------------------------------------------
     # Event loading
     # -----------------------------------------------------------------
-
-    def _get_bids_event(self, timeline: dict[str, tp.Any]) -> pd.Series:
-        """
-        Return the single row of the segment's BIDS events file (at the BIDS root).
-        e.g. task-bourne01_events.tsv: onset=0, duration=603.07, stim_file=bourne/bourne01.mkv
-
-        Raises
-        ------
-        RuntimeError: If the BIDS events file does not contain exactly one event.
-        """
-        events_fp = self._repo_dir(self.BIDS_REPO) / f"task-{timeline['task']}_events.tsv"
-        events = pd.read_csv(events_fp, sep="\t")
-        if len(events) != 1:
-            raise RuntimeError(f"Expected one event in {events_fp}, got {len(events)}")
-        return events.iloc[0]
 
     def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
         """
@@ -215,21 +198,6 @@ class Friends(_CNeuroModMovieStudy):
     # -----------------------------------------------------------------
     # Event loading
     # -----------------------------------------------------------------
-
-    def _get_bids_event(self, timeline: dict[str, tp.Any]) -> pd.Series:
-        """
-        Return the single row of the segment's BIDS events file (at the BIDS root).
-        e.g. task-s01e01a_events.tsv: onset=0, duration=..., stim_file=s1/friends_s01e01a.mkv
-
-        Raises
-        ------
-        RuntimeError: If the BIDS events file does not contain exactly one event.
-        """
-        events_fp = self._repo_dir(self.BIDS_REPO) / f"task-{timeline['task']}_events.tsv"
-        events = pd.read_csv(events_fp, sep="\t")
-        if len(events) != 1:
-            raise RuntimeError(f"Expected one event in {events_fp}, got {len(events)}")
-        return events.iloc[0]
 
     def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
         """

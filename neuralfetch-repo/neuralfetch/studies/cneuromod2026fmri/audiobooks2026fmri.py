@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import typing as tp
 from pathlib import Path
 
@@ -17,6 +18,7 @@ _AWS_CREDENTIAL_VARS = (
     "AWS_SESSION_TOKEN",
     "AWS_PROFILE",
 )
+
 
 @contextlib.contextmanager
 def _unsigned_aws_session() -> tp.Iterator[None]:
@@ -144,3 +146,24 @@ class PetitPrince(_CNeuroModAudioStudy):
         )
         self._check_file_exists(stimulus_fp)
         return stimulus_fp
+
+    def _get_transcript_path(self, timeline: dict[str, tp.Any]) -> Path:
+        """
+        Return the transcript (.json) of the audiobook section played during a run.
+        """
+        task = timeline["task"]  # lppEN or lppFR
+        stim_file = self._get_bids_event(timeline).stim_file
+        match = re.search(r"_section[-_](\d+)\.wav$", stim_file)
+        if match is None:
+            raise ValueError(f"No section number in stim_file {stim_file!r}")
+        return (
+            self._repo_dir(self.TRANSCRIPTS_REPO)
+            / "annotations"
+            / "transcripts"
+            / task[-2:]
+            / f"task-{task}_section-{match.group(1)}_model-AA_transcript.json"
+        )
+
+    def _get_transcript_language(self, timeline: dict[str, tp.Any]) -> str:
+        """ISO 639-1 code of the run's language: ``lppEN`` -> "en", ``lppFR`` -> "fr"."""
+        return timeline["task"][-2:].lower()

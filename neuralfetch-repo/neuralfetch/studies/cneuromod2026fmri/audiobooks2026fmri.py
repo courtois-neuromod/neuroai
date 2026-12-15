@@ -123,3 +123,21 @@ class PetitPrince(_CNeuroModAudioStudy):
             self._repo_dir(self.BIDS_REPO)
             / f"task-{timeline['task']}_run-{run:02d}_events.tsv"
         )
+
+    def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
+        """
+        Return the audiobook section (.wav) played during a run, in the nested OpenNeuro
+        dataset of the stimuli repository..
+        """
+        stim_file = self._get_bids_event(timeline).stim_file
+        if timeline["task"] == "lppFR":
+            stim_file = stim_file.replace("_section-", "_section_")
+        stimulus_fp = (
+            self._repo_dir(self.STIMULI_REPO)
+            / "OpenNeuroDatasets"
+            / "ds003643"
+            / "stimuli"
+            / stim_file
+        )
+        self._check_file_exists(stimulus_fp)
+        return stimulus_fp

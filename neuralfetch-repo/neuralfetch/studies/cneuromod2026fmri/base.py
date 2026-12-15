@@ -162,6 +162,8 @@ class _CNeuroModStudy(study.Study):
 
             if "run" in entities:
                 timeline["run"] = entities["run"]
+            if "part" in entities:
+                timeline["part"] = entities["part"]
             yield timeline
 
     def _check_file_exists(self, filepath: Path) -> None:
@@ -178,6 +180,8 @@ class _CNeuroModStudy(study.Study):
         stem = f"sub-{tl['subject']}_ses-{tl['session']}_task-{tl['task']}"
         if "run" in tl:
             stem += f"_run-{tl['run']}"
+        if "part" in tl:
+            stem += f"_part-{tl['part']}"
         return stem
 
     def _get_tr(self, filepath: Path) -> float:

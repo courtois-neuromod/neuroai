@@ -1,8 +1,29 @@
 from __future__ import annotations
 
+import contextlib
+import os
 import typing as tp
 
 from .base import DEFAULT_SPACE, _CNeuroModAudioStudy
+
+#: AWS credentials that git-annex would use to sign its requests to S3.
+_AWS_CREDENTIAL_VARS = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+)
+
+@contextlib.contextmanager
+def _unsigned_aws_session() -> tp.Iterator[None]:
+    """Temporarily remove AWS credentials from the environment to fetch anonymously.
+    The credentials are restored on exit.
+    """
+    saved = {k: os.environ.pop(k) for k in _AWS_CREDENTIAL_VARS if k in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
 
 
 class PetitPrince(_CNeuroModAudioStudy):
@@ -44,6 +65,8 @@ class PetitPrince(_CNeuroModAudioStudy):
 
     Download Requirements:
         - datalad
+        - AWS credentials in the environment are ignored during ``download()``:
+          the audio comes from OpenNeuro's public S3 bucket.
     """
 
     BIDS_REPO: tp.ClassVar[str] = "petit-prince"
@@ -80,3 +103,8 @@ class PetitPrince(_CNeuroModAudioStudy):
                 "annotations/transcripts/*/task-lpp*_section-*_model-AA_transcript.json"
             ],
         }
+
+    def _download(self, overwrite: bool = False) -> None:
+        # Fetch .wav files from OpenNeuro's public S3 bucket with unsigned requests.
+        with _unsigned_aws_session():
+            super()._download(overwrite=overwrite)

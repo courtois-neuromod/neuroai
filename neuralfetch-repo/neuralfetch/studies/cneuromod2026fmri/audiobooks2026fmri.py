@@ -32,7 +32,7 @@ class PetitPrince(_CNeuroModAudioStudy):
     Data Format:
         - fMRIPrep derivatives, volumes in MNI152NLin2009cAsym space (2 mm),
           with the fMRIPrep brain mask of each run
-        - 88 total timelines (3 sessions of 6 runs per participant  )
+        - 88 total timelines (3 sessions of 6 runs per participant)
         - Event types: Fmri, Audio, Word, Text
         - Stimuli: audiobook sections (.wav), from OpenNeuro ds003643
         - Words: AssemblyAI speech-to-text transcripts
@@ -56,3 +56,27 @@ class PetitPrince(_CNeuroModAudioStudy):
         "in English, during 3T fMRI."
     )
 
+    # -----------------------------------------------------------------
+    # Download pattern builders
+    # -----------------------------------------------------------------
+
+    def _download_includes(self) -> dict[str, list[str]]:
+        return {
+            # one events file per language and run, at the BIDS root
+            self.BIDS_REPO: ["task-lpp*_run-*_events.tsv"],
+            # MNI: preprocessed BOLD, its brain mask, and the BOLD JSON sidecar
+            self.FMRIPREP_REPO: [
+                f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.nii.gz",
+                f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-brain_mask.nii.gz",
+                f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.json",
+            ],
+            # one audiobook section in one language per run
+            self.STIMULI_REPO: [
+                "OpenNeuroDatasets/ds003643/stimuli/task-lppEN_section-*.wav",
+                "OpenNeuroDatasets/ds003643/stimuli/task-lppFR_section_*.wav",
+            ],
+            # one transcript per language and section
+            self.TRANSCRIPTS_REPO: [
+                "annotations/transcripts/*/task-lpp*_section-*_model-AA_transcript.json"
+            ],
+        }

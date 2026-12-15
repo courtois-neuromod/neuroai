@@ -7,6 +7,9 @@ from pathlib import Path
 
 from .base import DEFAULT_SPACE, _CNeuroModAudioStudy
 
+#: OpenNeuro dataset holding the .wav stimuli, nested in the stimuli repository.
+_OPENNEURO_DATASET = "ds003643"
+
 #: AWS credentials that git-annex would use to sign its requests to S3.
 _AWS_CREDENTIAL_VARS = (
     "AWS_ACCESS_KEY_ID",
@@ -96,8 +99,8 @@ class PetitPrince(_CNeuroModAudioStudy):
             ],
             # one audiobook section in one language per run
             self.STIMULI_REPO: [
-                "OpenNeuroDatasets/ds003643/stimuli/task-lppEN_section-*.wav",
-                "OpenNeuroDatasets/ds003643/stimuli/task-lppFR_section_*.wav",
+                f"OpenNeuroDatasets/{_OPENNEURO_DATASET}/stimuli/task-lppEN_section-*.wav",
+                f"OpenNeuroDatasets/{_OPENNEURO_DATASET}/stimuli/task-lppFR_section_*.wav",
             ],
             # one transcript per language and section
             self.TRANSCRIPTS_REPO: [
@@ -135,7 +138,7 @@ class PetitPrince(_CNeuroModAudioStudy):
         stimulus_fp = (
             self._repo_dir(self.STIMULI_REPO)
             / "OpenNeuroDatasets"
-            / "ds003643"
+            / _OPENNEURO_DATASET
             / "stimuli"
             / stim_file
         )

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import os
 import typing as tp
+from pathlib import Path
 
 from .base import DEFAULT_SPACE, _CNeuroModAudioStudy
 
@@ -108,3 +109,17 @@ class PetitPrince(_CNeuroModAudioStudy):
         # Fetch .wav files from OpenNeuro's public S3 bucket with unsigned requests.
         with _unsigned_aws_session():
             super()._download(overwrite=overwrite)
+
+    # -----------------------------------------------------------------
+    # Event loading
+    # -----------------------------------------------------------------
+
+    def _get_bids_events_path(self, timeline: dict[str, tp.Any]) -> Path:
+        """
+        Return the BIDS events file of a run, at the BIDS root (one per language and run).
+        """
+        run = int(timeline["run"])
+        return (
+            self._repo_dir(self.BIDS_REPO)
+            / f"task-{timeline['task']}_run-{run:02d}_events.tsv"
+        )

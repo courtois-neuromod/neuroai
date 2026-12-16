@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .base import DEFAULT_SPACE, _CNeuroModAudioStudy
 
-#: OpenNeuro dataset holding the .wav stimuli, nested in the stimuli repository.
+#: OpenNeuro dataset holding the .wav stimuli, nested in the BIDS repository.
 _OPENNEURO_DATASET = "ds003643"
 
 #: AWS credentials that git-annex would use to sign its requests to S3.
@@ -44,7 +44,6 @@ class PetitPrince(_CNeuroModAudioStudy):
     * CNeuroMod documentation: https://docs.cneuromod.ca/latest/datasets/petit-prince.html
     * DataLad BIDS repo: https://github.com/courtois-neuromod/petit-prince
     * DataLad fMRIPrep repo: https://github.com/courtois-neuromod/petit-prince.fmriprep
-    * DataLad stimuli repo: https://github.com/courtois-neuromod/petit-prince.stimuli
     * DataLad transcripts repo: https://github.com/courtois-neuromod/petit-prince.annotations
     * Audio stimuli: Li, Hale and Pallier (2022). Le Petit Prince: A multilingual fMRI
       corpus using ecological stimuli. OpenNeuro ds003643.
@@ -77,7 +76,7 @@ class PetitPrince(_CNeuroModAudioStudy):
 
     BIDS_REPO: tp.ClassVar[str] = "petit-prince"
     FMRIPREP_REPO: tp.ClassVar[str] = "petit-prince.fmriprep"
-    STIMULI_REPO: tp.ClassVar[str] = "petit-prince.stimuli"
+    STIMULI_REPO: tp.ClassVar[str] = BIDS_REPO
     TRANSCRIPTS_REPO: tp.ClassVar[str] = "petit-prince.annotations"
 
     description: tp.ClassVar[str] = (
@@ -91,18 +90,19 @@ class PetitPrince(_CNeuroModAudioStudy):
 
     def _download_includes(self) -> dict[str, list[str]]:
         return {
-            # one events file per language and run, at the BIDS root
-            self.BIDS_REPO: ["task-lpp*_run-*_events.tsv"],
+            self.BIDS_REPO: [
+                # one events file per language and run, at the BIDS root
+                "task-lpp*_run-*_events.tsv",
+                # one audiobook section in one language per run: stimuli/*.wav are
+                # symlinks into the nested OpenNeuro dataset, which holds the content
+                f"sourcedata/{_OPENNEURO_DATASET}/stimuli/task-lppEN_section-*.wav",
+                f"sourcedata/{_OPENNEURO_DATASET}/stimuli/task-lppFR_section_*.wav",
+            ],
             # MNI: preprocessed BOLD, its brain mask, and the BOLD JSON sidecar
             self.FMRIPREP_REPO: [
                 f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.nii.gz",
                 f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-brain_mask.nii.gz",
                 f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.json",
-            ],
-            # one audiobook section in one language per run
-            self.STIMULI_REPO: [
-                f"OpenNeuroDatasets/{_OPENNEURO_DATASET}/stimuli/task-lppEN_section-*.wav",
-                f"OpenNeuroDatasets/{_OPENNEURO_DATASET}/stimuli/task-lppFR_section_*.wav",
             ],
             # one transcript per language and section
             self.TRANSCRIPTS_REPO: [
@@ -131,19 +131,13 @@ class PetitPrince(_CNeuroModAudioStudy):
 
     def _get_stimulus_path(self, timeline: dict[str, tp.Any]) -> Path:
         """
-        Return the audiobook section (.wav) played during a run, in the nested OpenNeuro
-        dataset of the stimuli repository..
+        Return the audiobook section (.wav) played during a run, in the ``stimuli``
+        folder of the BIDS repository.
         """
         stim_file = self._get_bids_event(timeline).stim_file
         if timeline["task"] == "lppFR":
             stim_file = stim_file.replace("_section-", "_section_")
-        stimulus_fp = (
-            self._repo_dir(self.STIMULI_REPO)
-            / "OpenNeuroDatasets"
-            / _OPENNEURO_DATASET
-            / "stimuli"
-            / stim_file
-        )
+        stimulus_fp = self._repo_dir(self.STIMULI_REPO) / "stimuli" / stim_file
         self._check_file_exists(stimulus_fp)
         return stimulus_fp
 

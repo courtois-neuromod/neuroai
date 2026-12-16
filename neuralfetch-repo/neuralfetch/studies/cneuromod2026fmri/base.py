@@ -148,17 +148,21 @@ class _CNeuroModStudy(study.Study):
                 "Run study.download() first."
             )
 
-        pattern = f"sub-*/ses-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.nii.gz"
-        for fp in sorted(fmriprep_dir.glob(pattern)):
+        # with or without a session level (e.g. harrypotter has none)
+        bold = f"func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.nii.gz"
+        fps = [
+            *fmriprep_dir.glob(f"sub-*/ses-*/{bold}"),
+            *fmriprep_dir.glob(f"sub-*/{bold}"),
+        ]
+        for fp in sorted(fps):
             entities = dict(
                 part.split("-", 1)
                 for part in fp.name.split(f"_space-{DEFAULT_SPACE}")[0].split("_")
             )
-            timeline = dict(
-                subject=entities["sub"],
-                session=entities["ses"],
-                task=entities["task"],
-            )
+            timeline = dict(subject=entities["sub"])
+            if "ses" in entities:
+                timeline["session"] = entities["ses"]
+            timeline["task"] = entities["task"]
 
             if "run" in entities:
                 timeline["run"] = entities["run"]
@@ -177,7 +181,10 @@ class _CNeuroModStudy(study.Study):
     def _bids_stem(self, timeline: dict[str, tp.Any]) -> str:
         """BIDS file name stem of a timeline (e.g. ``sub-01_ses-001_task-bourne01``)."""
         tl = timeline
-        stem = f"sub-{tl['subject']}_ses-{tl['session']}_task-{tl['task']}"
+        stem = f"sub-{tl['subject']}"
+        if "session" in tl:
+            stem += f"_ses-{tl['session']}"
+        stem += f"_task-{tl['task']}"
         if "run" in tl:
             stem += f"_run-{tl['run']}"
         if "part" in tl:
@@ -200,14 +207,16 @@ class _CNeuroModStudy(study.Study):
         n_trs = nibabel.load(filepath).shape[-1]
         return n_trs
 
+    def _func_dir(self, timeline: dict[str, tp.Any]) -> Path:
+        """fMRIPrep ``func`` folder of a timeline (``sub-XX[/ses-YYY]/func``)."""
+        func_dir = self._repo_dir(self.FMRIPREP_REPO) / f"sub-{timeline['subject']}"
+        if "session" in timeline:
+            func_dir /= f"ses-{timeline['session']}"
+        return func_dir / "func"
+
     def _load_fmri_event(self, timeline: dict[str, tp.Any]) -> dict[str, tp.Any]:
 
-        func_dir = (
-            self._repo_dir(self.FMRIPREP_REPO)
-            / f"sub-{timeline['subject']}"
-            / f"ses-{timeline['session']}"
-            / "func"
-        )
+        func_dir = self._func_dir(timeline)
 
         stem = self._bids_stem(timeline)
         prefix = f"{stem}_space-{DEFAULT_SPACE}_desc"

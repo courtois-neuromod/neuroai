@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import typing as tp
+from pathlib import Path
+
+import pandas as pd
+
+from .base import DEFAULT_SPACE, _CNeuroModStudy
+
+
+class HarryPotter(_CNeuroModStudy):
+    """Courtois NeuroMod — *Harry Potter* reading fMRI dataset.
+
+    Five subjects read chapter 9 of "Harry Potter and the Philosopher's Stone"
+    (J.K. Rowling, 1997), presented word by word at 2 Hz on screen (0.5 s per word),
+    while undergoing 3T fMRI. The chapter is split into 7 BOLD runs of ~10 min,
+    all in a single session; 1 session per participant.
+
+    References
+    ----------
+    * CNeuroMod documentation: https://docs.cneuromod.ca/datasets/harrypotter.html
+    * DataLad BIDS repo: https://github.com/courtois-neuromod/harrypotter
+    * DataLad fMRIPrep repo: https://github.com/courtois-neuromod/harrypotter.fmriprep
+
+    Experimental Design:
+        - 3T fMRI recordings (TR = 1.49 seconds)
+        - 5 participants (sub-01, sub-02, sub-03, sub-05, sub-06)
+        - Paradigm: rapid serial visual presentation (one word every 0.5 s)
+
+    Data Format:
+        - fMRIPrep derivatives, volumes in MNI152NLin2009cAsym space (2 mm),
+          with the fMRIPrep brain mask of each run
+        - No session level: one session, 7 runs per participant (35 timelines)
+        - Event types: Fmri, Word, Text
+        - Words: the BIDS events files (one per participant and run), without the
+          fixation crosses (``+``) shown at the start and end of each run and
+          between paragraphs
+
+    Surface projection:
+        The study provides volumes; project them to a surface mesh with the
+        extractor, e.g.
+        ``FmriExtractor(projection=SurfaceProjector(mesh="fsaverage5"))``.
+
+    Download Requirements:
+        - datalad
+    """
+
+    BIDS_REPO: tp.ClassVar[str] = "harrypotter"
+    FMRIPREP_REPO: tp.ClassVar[str] = "harrypotter.fmriprep"
+
+    description: tp.ClassVar[str] = (
+        "Five subjects reading a chapter of Harry Potter, word by word, during 3T fMRI."
+    )

@@ -41,7 +41,7 @@ class PetitPrince(_CNeuroModAudioStudy):
 
     References
     ----------
-    * CNeuroMod documentation: https://docs.cneuromod.ca/latest/datasets/petit-prince.html
+    * CNeuroMod documentation: https://docs.cneuromod.ca/datasets/petit-prince.html
     * DataLad BIDS repo: https://github.com/courtois-neuromod/petit-prince
     * DataLad fMRIPrep repo: https://github.com/courtois-neuromod/petit-prince.fmriprep
     * DataLad transcripts repo: https://github.com/courtois-neuromod/petit-prince.annotations

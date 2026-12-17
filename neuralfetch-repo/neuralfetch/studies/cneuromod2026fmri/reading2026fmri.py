@@ -51,3 +51,19 @@ class HarryPotter(_CNeuroModStudy):
     description: tp.ClassVar[str] = (
         "Five subjects reading a chapter of Harry Potter, word by word, during 3T fMRI."
     )
+
+    # -----------------------------------------------------------------
+    # Download pattern builders
+    # -----------------------------------------------------------------
+
+    def _download_includes(self) -> dict[str, list[str]]:
+        return {
+            # one events file per participant and run (no session level)
+            self.BIDS_REPO: ["sub-*/func/sub-*_task-harrypotter_run-*_events.tsv"],
+            # MNI: preprocessed BOLD, its brain mask, and the BOLD JSON sidecar
+            self.FMRIPREP_REPO: [
+                f"sub-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.nii.gz",
+                f"sub-*/func/*_space-{DEFAULT_SPACE}_desc-brain_mask.nii.gz",
+                f"sub-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.json",
+            ],
+        }

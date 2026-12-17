@@ -82,3 +82,35 @@ class HarryPotter(_CNeuroModStudy):
             / "func"
             / f"sub-{sub}_task-{timeline['task']}_run-{run:02d}_events.tsv"
         )
+
+    def _load_stimulus_events(self, timeline: dict[str, tp.Any]) -> pd.DataFrame:
+        """``Word`` events (one per word shown on screen) and one ``Text`` event of the run.
+
+        Onsets are relative to the start of the run; the fixation crosses (``+``) are
+        dropped.
+        """
+        events_fp = self._get_bids_events_path(timeline)
+        rows = pd.read_csv(events_fp, sep="\t")
+        words = rows[rows.word != "+"]
+        if words.empty:
+            raise RuntimeError(f"No words in {events_fp}")
+        text_info = dict(language="en", modality="read")
+
+        events = pd.DataFrame(
+            dict(
+                type="Word",
+                text=words.word.astype(str),
+                start=words.onset,
+                duration=words.duration,
+                **text_info,
+            )
+        )
+        stop = (words.onset + words.duration).iloc[-1]
+        text = dict(
+            type="Text",
+            text=" ".join(events.text),
+            start=words.onset.iloc[0],
+            duration=stop - words.onset.iloc[0],
+            **text_info,
+        )
+        return pd.concat([events, pd.DataFrame([text])], ignore_index=True)

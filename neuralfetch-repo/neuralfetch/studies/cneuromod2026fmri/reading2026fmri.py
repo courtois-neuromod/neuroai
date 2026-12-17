@@ -32,7 +32,8 @@ class HarryPotter(_CNeuroModStudy):
           with the fMRIPrep brain mask of each run
         - No session level: one session, 7 runs per participant (35 timelines)
         - Event types: Fmri, Word, Text, Stimulus
-        - Words: the BIDS events files (one per participant and run)
+        - Words: the BIDS events files (one per participant and run), with an
+          ``italic`` flag for the words shown in italics
         - Fixation crosses (``+``): ``Stimulus`` events, marking the start or
           end of the readingtask, or marking a paragraph break.
 
@@ -109,6 +110,8 @@ class HarryPotter(_CNeuroModStudy):
                 text=words.word.astype(str),
                 start=words.onset,
                 duration=words.duration,
+                # True for the words shown in italics
+                italic=words["format"].eq("italic"),
                 **text_info,
             )
         )

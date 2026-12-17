@@ -31,10 +31,10 @@ class HarryPotter(_CNeuroModStudy):
         - fMRIPrep derivatives, volumes in MNI152NLin2009cAsym space (2 mm),
           with the fMRIPrep brain mask of each run
         - No session level: one session, 7 runs per participant (35 timelines)
-        - Event types: Fmri, Word, Text
-        - Words: the BIDS events files (one per participant and run), without the
-          fixation crosses (``+``) shown at the start and end of each run and
-          between paragraphs
+        - Event types: Fmri, Word, Text, Stimulus
+        - Words: the BIDS events files (one per participant and run)
+        - Fixation crosses (``+``): ``Stimulus`` events, marking the start or
+          end of the readingtask, or marking a paragraph break.
 
     Surface projection:
         The study provides volumes; project them to a surface mesh with the
@@ -84,14 +84,21 @@ class HarryPotter(_CNeuroModStudy):
         )
 
     def _load_stimulus_events(self, timeline: dict[str, tp.Any]) -> pd.DataFrame:
-        """``Word`` events (one per word shown on screen) and one ``Text`` event of the run.
+        """``Word`` events (one per word shown on screen), one ``Text`` event of the run,
+        and one ``Stimulus`` event per fixation cross (``+``).
 
-        Onsets are relative to the start of the run; the fixation crosses (``+``) are
-        dropped.
+        Onsets are relative to the start of the run. The fixation crosses are kept
+        apart from the words, and labelled by position: ``fixation_start`` (first row),
+        ``fixation_end`` (last row) and ``paragraph_break`` (all others).
         """
         events_fp = self._get_bids_events_path(timeline)
         rows = pd.read_csv(events_fp, sep="\t")
-        words = rows[rows.word != "+"]
+        is_fixation = rows.word == "+"
+        if not (is_fixation.iloc[0] and is_fixation.iloc[-1]):
+            raise RuntimeError(
+                f"Expected a fixation cross (+) as first and last rows of {events_fp}"
+            )
+        words = rows[~is_fixation]
         if words.empty:
             raise RuntimeError(f"No words in {events_fp}")
         text_info = dict(language="en", modality="read")
@@ -113,4 +120,18 @@ class HarryPotter(_CNeuroModStudy):
             duration=stop - words.onset.iloc[0],
             **text_info,
         )
-        return pd.concat([events, pd.DataFrame([text])], ignore_index=True)
+
+        fixations = rows[is_fixation]
+        description = pd.Series("paragraph_break", index=fixations.index)
+        description.iloc[0] = "fixation_start"
+        description.iloc[-1] = "fixation_end"
+        stimuli = pd.DataFrame(
+            dict(
+                type="Stimulus",
+                start=fixations.onset,
+                duration=fixations.duration,
+                modality="visual",
+                description=description,
+            )
+        )
+        return pd.concat([events, stimuli, pd.DataFrame([text])], ignore_index=True)

@@ -67,3 +67,18 @@ class HarryPotter(_CNeuroModStudy):
                 f"sub-*/func/*_space-{DEFAULT_SPACE}_desc-preproc_bold.json",
             ],
         }
+
+    # -----------------------------------------------------------------
+    # Event loading
+    # -----------------------------------------------------------------
+
+    def _get_bids_events_path(self, timeline: dict[str, tp.Any]) -> Path:
+        """Return the BIDS events file of a run."""
+        sub, run = timeline["subject"], int(timeline["run"])
+        # The run label is zero-padded in BIDS (``run-01``) but not in fMRIPrep (``run-1``).
+        return (
+            self._repo_dir(self.BIDS_REPO)
+            / f"sub-{sub}"
+            / "func"
+            / f"sub-{sub}_task-{timeline['task']}_run-{run:02d}_events.tsv"
+        )

@@ -392,8 +392,3 @@ class _CNeuroModMovieStudy(_CNeuroModAudioStudy):
             start=self._get_stimulus_onset(timeline),
             filepath=str(self._get_stimulus_path(timeline)),
         )
-
-
-class _CNeuroModVideoGameStudy(_CNeuroModStudy):
-    """Abstract base class for all Courtois NeuroMod videogame-playing study
-    fetchers, including Shinobi, Mario, MarioStars and Mario3."""

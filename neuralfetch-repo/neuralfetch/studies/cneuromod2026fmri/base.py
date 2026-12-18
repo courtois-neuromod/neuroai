@@ -204,7 +204,7 @@ class _CNeuroModStudy(study.Study):
         """Get the number of time points from a BOLD volume file."""
         import nibabel
 
-        n_trs = nibabel.load(filepath).shape[-1]
+        n_trs = int(nibabel.load(filepath).shape[-1])
         return n_trs
 
     def _func_dir(self, timeline: dict[str, tp.Any]) -> Path:
